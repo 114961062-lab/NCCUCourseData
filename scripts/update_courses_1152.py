@@ -28,7 +28,7 @@ PROXY_URL = os.getenv(
 ).rstrip("/")
 MAX_WORKERS = max(1, min(int(os.getenv("NCCU_MAX_WORKERS", "3")), 5))
 RETRIES = max(1, int(os.getenv("NCCU_RETRIES", "2")))
-TIMEOUT_SECONDS = max(10, int(os.getenv("NCCU_TIMEOUT_SECONDS", "15")))
+TIMEOUT_SECONDS = max(10, int(os.getenv("NCCU_TIMEOUT_SECONDS", "60")))
 MIN_COURSES = max(1, int(os.getenv("NCCU_MIN_COURSES", "500")))
 
 FIELDNAMES = [
@@ -50,8 +50,10 @@ def request_json(url: str, request_name: str):
                     "User-Agent": "NCCUCourseData-GitHubActions/1.0",
                 },
             )
+            started = time.monotonic()
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 text = response.read().decode("utf-8-sig")
+            print(f"[HTTP] {request_name} {response.status} {time.monotonic()-started:.1f}s")
             if "<!doctype html" in text.lower() or "<html" in text.lower():
                 raise ValueError("回傳 HTML，不是 JSON")
             return json.loads(text)
@@ -211,8 +213,23 @@ def write_outputs(rows: list[dict], unit_tree, metadata: dict) -> None:
 
 
 def main() -> int:
+    print(f"V3｜讀取逾時 {TIMEOUT_SECONDS} 秒，最多 {RETRIES} 次")
+    if "--probe" in sys.argv or os.getenv("NCCU_MODE")=="probe":
+        passed = True
+        for code in ["961","137"]:
+            print(f"測試 {PROXY_URL}/courses?semester=1152&dp3={code}")
+            try:
+                _, courses = fetch_unit_courses({"code":code,"name":"連線測試"})
+                if not courses or not all(isinstance(c,dict) and c.get("subNum") and c.get("subNam") for c in courses):
+                    raise ValueError("未取得有效課程")
+                print(f"[OK] {code}：{len(courses)} 門，第一門：{courses[0]['subNam']}")
+            except Exception as exc:
+                print(f"[ERROR] {exc}")
+                passed=False
+            time.sleep(2)
+        return 0 if passed else 1
     print(f"開始抓取政大 {SEMESTER} 學期課程")
-    for origin in ("online", "cached"):
+    for origin in (("cached","online") if "--local" in sys.argv else ("online","cached")):
         try:
             unit_tree = (request_json(f"{PROXY_URL}/units", "政大開課單位")
                          if origin == "online" else json.loads(UNITS_FILE.read_text(encoding="utf-8-sig")))
@@ -239,7 +256,7 @@ def main() -> int:
     deadline = time.monotonic()+1800
     streak = 0
     for unit in pending:
-        if time.monotonic() >= deadline or streak >= 5:
+        if time.monotonic() >= deadline or streak >= 3:
             print("::warning::連續失敗或已達30分鐘，暫停查詢")
             break
         time.sleep(1.5)
@@ -257,8 +274,7 @@ def main() -> int:
             streak += 1
             if streak == 2:
                 time.sleep(12)
-        if streak or len(done)%10 == 0:
-            atomic_json(state,dict(semester=SEMESTER,done=done))
+        atomic_json(state,dict(semester=SEMESTER,done=done))
     missing = [u["code"] for u in units if u["code"] not in done]
     if missing:
         atomic_json(state,dict(semester=SEMESTER,done=done))
@@ -267,7 +283,7 @@ def main() -> int:
     rows = deduplicate([row for u in units for row in done[u["code"]]["rows"]])
     fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     failures = {}
-    atomic_json(state,dict(semester=SEMESTER,done={}))
+
     if len(rows) < MIN_COURSES:
         print(f"課程總數異常（僅{len(rows)}門），停止更新。", file=sys.stderr)
         return 1
@@ -282,7 +298,10 @@ def main() -> int:
         "failedUnits": failures,
         "source": PROXY_URL,
     }
+    if not all(row["subNum"].strip() and row["semester"]==SEMESTER for row in rows):
+        return 1
     write_outputs(rows, unit_tree, metadata)
+    atomic_json(state,dict(semester=SEMESTER,done={}))
     print(f"完成：{len(units)}個單位、{len(rows)}門課程")
     return 0
 
