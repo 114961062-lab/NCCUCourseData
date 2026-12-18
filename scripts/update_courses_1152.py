@@ -119,14 +119,22 @@ def parse_units(tree) -> list[dict]:
     )
 
 
+DIRECT = os.getenv("NCCU_ROUTE","direct") == "direct"
+BASE = "https://es.nccu.edu.tw/course/zh-TW/"
+def course_url(code):
+    if DIRECT:
+        return BASE + urllib.parse.quote(f":sem={SEMESTER} :dp3={code} ",safe="") + "/"
+    return PROXY_URL + "/courses?" + urllib.parse.urlencode({"semester":SEMESTER,"dp3":code})
+
 def fetch_unit_courses(unit: dict) -> tuple[str, list[dict]]:
-    params = urllib.parse.urlencode({"semester": SEMESTER, "dp3": unit["code"]})
     payload = request_json(
-        f"{PROXY_URL}/courses?{params}",
+        course_url(unit["code"]),
         f"{unit['code']} {unit['name']}",
     )
     if not isinstance(payload, list):
         raise ValueError(f"{unit['code']} 課程回傳格式不是陣列")
+    if any(not isinstance(c,dict) or not c.get("subNum") or not c.get("subNam") or str(c.get("s") or "2")!="2" or str(c.get("semester") or SEMESTER)!=SEMESTER for c in payload):
+        raise ValueError("課程欄位或學期不符")
     return unit["code"], payload
 
 
@@ -213,11 +221,11 @@ def write_outputs(rows: list[dict], unit_tree, metadata: dict) -> None:
 
 
 def main() -> int:
-    print(f"V3｜讀取逾時 {TIMEOUT_SECONDS} 秒，最多 {RETRIES} 次")
+    print(f"V4｜讀取逾時 {TIMEOUT_SECONDS} 秒，最多 {RETRIES} 次")
     if "--probe" in sys.argv or os.getenv("NCCU_MODE")=="probe":
         passed = True
         for code in ["961","137"]:
-            print(f"測試 {PROXY_URL}/courses?semester=1152&dp3={code}")
+            print(f"測試 {course_url(code)}")
             try:
                 _, courses = fetch_unit_courses({"code":code,"name":"連線測試"})
                 if not courses or not all(isinstance(c,dict) and c.get("subNum") and c.get("subNam") for c in courses):
@@ -229,7 +237,7 @@ def main() -> int:
             time.sleep(2)
         return 0 if passed else 1
     print(f"開始抓取政大 {SEMESTER} 學期課程")
-    for origin in (("cached","online") if "--local" in sys.argv else ("online","cached")):
+    for origin in (("cached",) if DIRECT or "--local" in sys.argv else ("online","cached")):
         try:
             unit_tree = (request_json(f"{PROXY_URL}/units", "政大開課單位")
                          if origin == "online" else json.loads(UNITS_FILE.read_text(encoding="utf-8-sig")))
@@ -244,7 +252,7 @@ def main() -> int:
         print("無可用開課單位，保留原檔")
         return 1
 
-    state = ROOT / ".progress1152.json"
+    state = ROOT / ".progress1152-v4.json"
     done = {}
     if state.exists():
         saved = json.loads(state.read_text(encoding="utf8"))
@@ -296,7 +304,7 @@ def main() -> int:
         "unitCount": len(units),
         "unitsSource": origin,
         "failedUnits": failures,
-        "source": PROXY_URL,
+        "source": BASE if DIRECT else PROXY_URL,
     }
     if not all(row["subNum"].strip() and row["semester"]==SEMESTER for row in rows):
         return 1
