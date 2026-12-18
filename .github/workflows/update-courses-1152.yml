@@ -1,19 +1,16 @@
-name: 更新政大115-2全校課程
+name: 更新政大115-2全校課程 V6
 on:
   workflow_dispatch:
     inputs:
       route:
-        description: "direct 直連政大，worker 使用原代理"
         type: choice
-        options: [direct, worker]
-        default: direct
-        required: true
-      mode:
-        description: "probe 只測試 961、137；full 更新全校"
-        type: choice
-        options: [probe, full]
-        default: probe
-        required: true
+        options: [auto, direct, worker]
+        default: auto
+        description: 連線方式
+      reset:
+        type: boolean
+        default: false
+        description: 清除進度重新抓取
   schedule:
     - cron: "37 */6 * * *"
 permissions:
@@ -23,55 +20,40 @@ concurrency:
   cancel-in-progress: false
 jobs:
   update:
-    env:
-      NCCU_ROUTE: ${{ inputs.route || 'worker' }}
-      NCCU_MODE: ${{ inputs.mode || 'full' }}
-      NCCU_TIMEOUT_SECONDS: "60"
-      NCCU_RETRIES: "1"
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      ROUTE: ${{ inputs.route || 'auto' }}
+      RESET: ${{ inputs.reset }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           ref: main
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
+          fetch-depth: 1
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
-      - uses: actions/cache/restore@v4
-        if: env.NCCU_MODE == 'full'
+          python-version: '3.12'
+      - uses: actions/cache/restore@v5
         with:
-          path: .progress1152-v4.json
-          key: nccu1152-v4-${{ env.NCCU_ROUTE }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nccu1152-v4-${{ env.NCCU_ROUTE }}-
-      - name: 抓取1152課程
+          path: .nccu1152-v6.json
+          key: nccu1152-v6-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nccu1152-v6-
+      - name: 抓取並驗證全校課程
         run: python -u scripts/update_courses_1152.py
-      - name: 保存續抓進度
-        if: always() && env.NCCU_MODE == 'full' && hashFiles('.progress1152-v4.json') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: .progress1152-v4.json
-          key: nccu1152-v4-${{ env.NCCU_ROUTE }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: 核對學期與資料量
-        if: env.NCCU_MODE == 'full'
-        run: |
-          python - <<'PYTHON'
-          import csv, json
-          with open("data/nccu_courses_1152.csv", encoding="utf-8-sig", newline="") as f:
-              rows = list(csv.DictReader(f))
-          codes = {r["subNum"].strip() for r in rows}
-          meta = json.load(open("data/metadata_1152.json",encoding="utf-8"))
-          if len(rows)<500 or len(codes)!=len(rows) or "" in codes or any(r["semester"]!="1152" for r in rows):
-              raise SystemExit("課程數、課號或學期異常")
-          print(len(rows),meta["unitsSource"],meta["status"])
-          PYTHON
-      - name: 更新有變動的檔案
-        if: env.NCCU_MODE == 'full'
+      - name: 僅提交1152課程及摘要
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/nccu_courses_1152.csv data/metadata_1152.json data/units.json
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "更新政大115-2全校課程"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git add -- data/nccu_courses_1152.csv data/metadata_1152.json
+          if ! git diff --cached --quiet; then
+            git commit -m "更新政大115-2全校課程"
+            git push origin HEAD:main
+          fi
+          python scripts/update_courses_1152.py --clear
+          echo "1152 更新完成" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@v5
+        if: always() && hashFiles('.nccu1152-v6.json') != ''
+        with:
+          path: .nccu1152-v6.json
+          key: nccu1152-v6-${{ github.run_id }}-${{ github.run_attempt }}
