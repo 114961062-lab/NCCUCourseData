@@ -1,0 +1,45 @@
+name: 更新政大115-2全校課程
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "37 */6 * * *"
+permissions:
+  contents: write
+concurrency:
+  group: nccu-1152
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 抓取1152課程
+        run: python -u scripts/update_courses_1152.py
+      - name: 核對學期與資料量
+        run: |
+          python - <<'PYTHON'
+          import csv, json
+          with open("data/nccu_courses_1152.csv", encoding="utf-8-sig", newline="") as f:
+              rows = list(csv.DictReader(f))
+          codes = {r["subNum"].strip() for r in rows}
+          meta = json.load(open("data/metadata_1152.json",encoding="utf-8"))
+          if len(rows)<500 or len(codes)!=len(rows) or "" in codes or any(r["semester"]!="1152" for r in rows):
+              raise SystemExit("課程數、課號或學期異常")
+          print(len(rows),meta["unitsSource"],meta["status"])
+          PYTHON
+      - name: 更新有變動的檔案
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/nccu_courses_1152.csv data/metadata_1152.json data/units.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "更新政大115-2全校課程"
+          git pull --rebase origin main
+          git push origin HEAD:main
