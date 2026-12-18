@@ -1,6 +1,13 @@
 name: 更新政大115-2全校課程
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "probe 只測試 961、137；full 更新全校"
+        type: choice
+        options: [probe, full]
+        default: probe
+        required: true
   schedule:
     - cron: "37 */6 * * *"
 permissions:
@@ -10,6 +17,10 @@ concurrency:
   cancel-in-progress: false
 jobs:
   update:
+    env:
+      NCCU_MODE: ${{ inputs.mode || 'full' }}
+      NCCU_TIMEOUT_SECONDS: "60"
+      NCCU_RETRIES: "1"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -21,6 +32,7 @@ jobs:
         with:
           python-version: "3.12"
       - uses: actions/cache/restore@v4
+        if: env.NCCU_MODE == 'full'
         with:
           path: .progress1152.json
           key: nccu1152-v2-${{ github.run_id }}-${{ github.run_attempt }}
@@ -28,12 +40,13 @@ jobs:
       - name: 抓取1152課程
         run: python -u scripts/update_courses_1152.py
       - name: 保存續抓進度
-        if: always() && hashFiles('.progress1152.json') != ''
+        if: always() && env.NCCU_MODE == 'full' && hashFiles('.progress1152.json') != ''
         uses: actions/cache/save@v4
         with:
           path: .progress1152.json
           key: nccu1152-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: 核對學期與資料量
+        if: env.NCCU_MODE == 'full'
         run: |
           python - <<'PYTHON'
           import csv, json
@@ -46,6 +59,7 @@ jobs:
           print(len(rows),meta["unitsSource"],meta["status"])
           PYTHON
       - name: 更新有變動的檔案
+        if: env.NCCU_MODE == 'full'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
