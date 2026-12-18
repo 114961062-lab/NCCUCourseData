@@ -27,8 +27,8 @@ PROXY_URL = os.getenv(
     "https://nccu-course-proxy.114961062.workers.dev",
 ).rstrip("/")
 MAX_WORKERS = max(1, min(int(os.getenv("NCCU_MAX_WORKERS", "3")), 5))
-RETRIES = max(1, int(os.getenv("NCCU_RETRIES", "3")))
-TIMEOUT_SECONDS = max(10, int(os.getenv("NCCU_TIMEOUT_SECONDS", "60")))
+RETRIES = max(1, int(os.getenv("NCCU_RETRIES", "2")))
+TIMEOUT_SECONDS = max(10, int(os.getenv("NCCU_TIMEOUT_SECONDS", "15")))
 MIN_COURSES = max(1, int(os.getenv("NCCU_MIN_COURSES", "500")))
 
 FIELDNAMES = [
@@ -43,9 +43,8 @@ def request_json(url: str, request_name: str):
     last_error: Exception | None = None
     for attempt in range(1, RETRIES + 1):
         try:
-            separator = "&" if "?" in url else "?"
             request = urllib.request.Request(
-                f"{url}{separator}refresh={int(time.time())}-{attempt}",
+                url,
                 headers={
                     "Accept": "application/json",
                     "User-Agent": "NCCUCourseData-GitHubActions/1.0",
@@ -59,9 +58,14 @@ def request_json(url: str, request_name: str):
         except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
                 UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             print(f"[WARN] {request_name} {attempt}/{RETRIES}: {exc}")
+            if isinstance(exc, urllib.error.HTTPError):
+                print("CF-Ray:", exc.headers.get("CF-Ray","-"), "Server:", exc.headers.get("Server","-"))
+                print("回應摘要:", repr(exc.read(200).decode("utf8","replace")))
+                if exc.code in (401,403,429):
+                    raise SystemExit("請先確認存取權限或等待限流解除")
             last_error = exc
             if attempt < RETRIES:
-                time.sleep(2 ** attempt)
+                time.sleep(4 * attempt)
     raise RuntimeError(f"{request_name}抓取失敗：{last_error}")
 
 
@@ -223,51 +227,47 @@ def main() -> int:
         print("無可用開課單位，保留原檔")
         return 1
 
-    existing = read_existing_rows()
+    state = ROOT / ".progress1152.json"
+    done = {}
+    if state.exists():
+        saved = json.loads(state.read_text(encoding="utf8"))
+        if saved.get("semester") == SEMESTER:
+            done = {k:v for k,v in saved["done"].items() if 0 <= time.time()-v["time"] < 86400}
+    pending = sorted((u for u in units if u["code"] not in done),
+                     key=lambda u: u["code"] != "961")
+    print(f"本次待查 {len(pending)}/{len(units)}，優先測試尚未取得的 961")
+    deadline = time.monotonic()+1800
+    streak = 0
+    for unit in pending:
+        if time.monotonic() >= deadline or streak >= 5:
+            print("::warning::連續失敗或已達30分鐘，暫停查詢")
+            break
+        time.sleep(1.5)
+        try:
+            code, courses = fetch_unit_courses(unit)
+            if any(not isinstance(c,dict) or not c.get("subNum") or not c.get("subNam")
+                   or str(c.get("semester") or SEMESTER)!=SEMESTER for c in courses):
+                raise ValueError("課號、名稱或學期不符")
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            done[code] = dict(time=time.time(), rows=[flatten_course(c,unit,now) for c in courses])
+            print(f"[OK] {code} {unit['name']}：{len(courses)}門")
+            streak = 0
+        except Exception as exc:
+            print(f"[ERROR] {exc}")
+            streak += 1
+            if streak == 2:
+                time.sleep(12)
+        if streak or len(done)%10 == 0:
+            atomic_json(state,dict(semester=SEMESTER,done=done))
+    missing = [u["code"] for u in units if u["code"] not in done]
+    if missing:
+        atomic_json(state,dict(semester=SEMESTER,done=done))
+        print(f"尚缺 {len(missing)} 個單位，保留正式檔，下次接續。前10個：{missing[:10]}")
+        return 1
+    rows = deduplicate([row for u in units for row in done[u["code"]]["rows"]])
     fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    fetched: dict[str, list[dict]] = {}
-    failures: dict[str, str] = {}
-
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = {executor.submit(fetch_unit_courses, unit): unit for unit in units}
-        for future in as_completed(futures):
-            unit = futures[future]
-            try:
-                code, courses = future.result()
-                fetched[code] = courses
-                print(f"[OK] {code} {unit['name']}：{len(courses)}門")
-            except Exception as exc:
-                failures[unit["code"]] = str(exc)
-                print(f"[ERROR] {exc}", file=sys.stderr)
-
-    rows: list[dict] = []
-    unrecoverable: list[str] = []
-    for unit in units:
-        code = unit["code"]
-        if code in fetched:
-            if not fetched[code] and existing.get(code):
-                rows.extend(existing[code])
-                failures[code] = "本次回傳0門，沿用上一版非空資料"
-                print(f"[FALLBACK] {code} 本次為0門，沿用上一版 {len(existing[code])}門")
-            else:
-                rows.extend(flatten_course(course, unit, fetched_at) for course in fetched[code])
-        elif existing.get(code):
-            rows.extend(existing[code])
-            print(f"[FALLBACK] {code} 沿用上一版 {len(existing[code])}門")
-        else:
-            unrecoverable.append(code)
-
-    rows = deduplicate(rows)
-    if not any(fetched.values()):
-        print("未取得任何新課程，請檢查 /courses 與 1152 學期，保留原檔")
-        return 1
-    if unrecoverable:
-        print(
-            "首次建立仍有單位失敗，為避免提交不完整資料，停止更新："
-            + "、".join(unrecoverable),
-            file=sys.stderr,
-        )
-        return 1
+    failures = {}
+    atomic_json(state,dict(semester=SEMESTER,done={}))
     if len(rows) < MIN_COURSES:
         print(f"課程總數異常（僅{len(rows)}門），停止更新。", file=sys.stderr)
         return 1
