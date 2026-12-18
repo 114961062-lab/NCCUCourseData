@@ -20,8 +20,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .progress1152.json
+          key: nccu1152-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nccu1152-v2-
       - name: 抓取1152課程
         run: python -u scripts/update_courses_1152.py
+      - name: 保存續抓進度
+        if: always() && hashFiles('.progress1152.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .progress1152.json
+          key: nccu1152-v2-${{ github.run_id }}-${{ github.run_attempt }}
       - name: 核對學期與資料量
         run: |
           python - <<'PYTHON'
