@@ -39,38 +39,6 @@ FIELDNAMES = [
 ]
 
 
-def request_json(url: str, request_name: str):
-    last_error: Exception | None = None
-    for attempt in range(1, RETRIES + 1):
-        try:
-            request = urllib.request.Request(
-                url,
-                headers={
-                    "Accept": "application/json",
-                    "User-Agent": "NCCUCourseData-GitHubActions/1.0",
-                },
-            )
-            started = time.monotonic()
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                text = response.read().decode("utf-8-sig")
-            print(f"[HTTP] {request_name} {response.status} {time.monotonic()-started:.1f}s")
-            if "<!doctype html" in text.lower() or "<html" in text.lower():
-                raise ValueError("回傳 HTML，不是 JSON")
-            return json.loads(text)
-        except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError,
-                UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-            print(f"[WARN] {request_name} {attempt}/{RETRIES}: {exc}")
-            if isinstance(exc, urllib.error.HTTPError):
-                print("CF-Ray:", exc.headers.get("CF-Ray","-"), "Server:", exc.headers.get("Server","-"))
-                print("回應摘要:", repr(exc.read(200).decode("utf8","replace")))
-                if exc.code in (401,403,429):
-                    raise SystemExit("請先確認存取權限或等待限流解除")
-            last_error = exc
-            if attempt < RETRIES:
-                time.sleep(4 * attempt)
-    raise RuntimeError(f"{request_name}抓取失敗：{last_error}")
-
-
 def clean_unit_text(value) -> str:
     return str(value or "").split("/", 1)[0].strip()
 
@@ -117,36 +85,6 @@ def parse_units(tree) -> list[dict]:
         units.values(),
         key=lambda item: (item["collegeCode"], item["name"], item["code"]),
     )
-
-
-DIRECT = os.getenv("NCCU_ROUTE","direct") == "direct"
-BASE = "https://es.nccu.edu.tw/course/zh-TW/"
-def course_url(code):
-    if DIRECT:
-        return BASE + urllib.parse.quote(f":sem={SEMESTER} :dp3={code} ",safe="") + "/"
-    return PROXY_URL + "/courses?" + urllib.parse.urlencode({"semester":SEMESTER,"dp3":code})
-
-def fetch_unit_courses(unit: dict) -> tuple[str, list[dict]]:
-    payload = request_json(
-        course_url(unit["code"]),
-        f"{unit['code']} {unit['name']}",
-    )
-    if not isinstance(payload, list):
-        raise ValueError(f"{unit['code']} 課程回傳格式不是陣列")
-    if any(not isinstance(c,dict) or not c.get("subNum") or not c.get("subNam") or str(c.get("s") or "2")!="2" or str(c.get("semester") or SEMESTER)!=SEMESTER for c in payload):
-        raise ValueError("課程欄位或學期不符")
-    return unit["code"], payload
-
-
-def read_existing_rows() -> dict[str, list[dict]]:
-    if not CSV_FILE.exists():
-        return {}
-    grouped: dict[str, list[dict]] = {}
-    with CSV_FILE.open("r", encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
-            if row.get("semester") != SEMESTER: continue
-            grouped.setdefault(row.get("departmentCode", "").upper(), []).append(row)
-    return grouped
 
 
 def flatten_course(course: dict, unit: dict, fetched_at: str) -> dict:
@@ -220,99 +158,132 @@ def write_outputs(rows: list[dict], unit_tree, metadata: dict) -> None:
     atomic_json(METADATA_FILE, metadata)
 
 
-def main() -> int:
-    print(f"V4｜讀取逾時 {TIMEOUT_SECONDS} 秒，最多 {RETRIES} 次")
-    if "--probe" in sys.argv or os.getenv("NCCU_MODE")=="probe":
-        passed = True
-        for code in ["961","137"]:
-            print(f"測試 {course_url(code)}")
+import hashlib
+import re
+
+STATE = ROOT / ".nccu1152-v6.json"
+BASE = "https://es.nccu.edu.tw/course/zh-TW/"
+
+def query(route, term, code):
+    url = (BASE + urllib.parse.quote(f":sem={term} :dp3={code} ", safe="") + "/"
+           if route == "direct" else PROXY_URL + "/courses?" +
+           urllib.parse.urlencode({"semester":term,"dp3":code}))
+    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/6"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as res:
+            data = json.loads(res.read().decode("utf-8-sig"))
+    except urllib.error.HTTPError as e:
+        body=e.read(1024)
+        upstream=re.search(rb'"status"\s*:\s*(\d{3})',body)
+        msg=f"HTTP {e.code}, upstream={upstream[1].decode() if upstream else '-'}, Ray={e.headers.get('CF-Ray','-')}"
+        if e.code in (401,403,429) or (upstream and upstream[1] in (b'401',b'403',b'429')):
+            raise SystemExit(msg)
+        raise ValueError(msg) from e
+    if not isinstance(data,list):
+        raise ValueError("格式非課程陣列")
+    for c in data:
+        if not isinstance(c,dict) or not all(str(c.get(k) or '').strip() for k in ('subNum','subNam')):
+            raise ValueError("課程缺少課號或名稱")
+        marker = re.search(r'/teaschm/(\d{4})/',str(c.get('subSetUrl','')))
+        if (str(c.get('semester') or term)!=term or str(c.get('s') or term[-1])!=term[-1]
+                or (marker and marker[1]!=term)):
+            raise ValueError("學期不符")
+    return data
+
+def summary(line):
+    print(line)
+    if os.getenv('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf8') as f:
+            print(line,file=f)
+
+def diagnose():
+    summary('|學期|單位|路徑|秒數|結果|')
+    summary('|---|---|---|---:|---|')
+    hits=0
+    for code in ('961','137'):
+        for term in ('1152','1151'):
+            for route in ('direct','worker'):
+                start=time.monotonic()
+                try:
+                    data=query(route,term,code)
+                    result=f'{len(data)} 門' if data else '空陣列'
+                    hits+=int(bool(data) and term=='1152')
+                except Exception as e:
+                    result=str(e)[:150].replace('|','/').replace('\n',' ')
+                summary(f'|{term}|{code}|{route}|{time.monotonic()-start:.1f}|{result}|')
+                time.sleep(2)
+    return 0 if hits else 1
+
+def update():
+    units=parse_units(json.loads(UNITS_FILE.read_text(encoding='utf-8-sig')))
+    if len(units)<200:
+        raise ValueError('單位清單不足，請檢查 data/units.json')
+    fingerprint=hashlib.sha256(UNITS_FILE.read_bytes()).hexdigest()
+    done={}
+    if STATE.exists() and os.getenv('RESET')!='true':
+        saved=json.loads(STATE.read_text())
+        if saved.get('units')==fingerprint:
+            done={k:v for k,v in saved['done'].items() if 0<=time.time()-v['ts']<86400}
+    def save():
+        atomic_json(STATE,dict(units=fingerprint,done=done))
+    save()
+    route=os.getenv('ROUTE','auto')
+    routes=['direct','worker'] if route=='auto' else [route]
+    pending=sorted([u for u in units if u['code'] not in done],key=lambda u:u['code']!='961')
+    deadline=time.monotonic()+1800
+    streak=0
+    print(f'V6 | {route} | 已完成 {len(done)}/{len(units)}')
+    for i,u in enumerate(pending):
+        if streak>=3 or time.monotonic()>=deadline:
+            print('連續三單位失敗' if streak>=3 else '達30分鐘上限')
+            break
+        if i%20==0:
+            print(f'第 {i//20+1} 批')
+            if i: time.sleep(8)
+        code=u['code']
+        for source in routes[:]:
+            time.sleep(1.5)
             try:
-                _, courses = fetch_unit_courses({"code":code,"name":"連線測試"})
-                if not courses or not all(isinstance(c,dict) and c.get("subNum") and c.get("subNam") for c in courses):
-                    raise ValueError("未取得有效課程")
-                print(f"[OK] {code}：{len(courses)} 門，第一門：{courses[0]['subNam']}")
-            except Exception as exc:
-                print(f"[ERROR] {exc}")
-                passed=False
-            time.sleep(2)
-        return 0 if passed else 1
-    print(f"開始抓取政大 {SEMESTER} 學期課程")
-    for origin in (("cached",) if DIRECT or "--local" in sys.argv else ("online","cached")):
-        try:
-            unit_tree = (request_json(f"{PROXY_URL}/units", "政大開課單位")
-                         if origin == "online" else json.loads(UNITS_FILE.read_text(encoding="utf-8-sig")))
-            units = parse_units(unit_tree)
-            if len(units) < 200:
-                raise ValueError(f"僅取得 {len(units)} 個單位，請核對清單")
-            print(f"單位清單 {origin}: {len(units)}")
+                data=query(source,SEMESTER,code)
+                if not data and code in ('961','137'):
+                    raise ValueError('指標單位回傳空資料')
+            except Exception as e:
+                print(f'[WARN] {source} {code}: {e}')
+                continue
+            now=datetime.now(timezone.utc).isoformat(timespec='seconds')
+            done[code]=dict(ts=time.time(),source=source,rows=[flatten_course(c,u,now) for c in data])
+            save()
+            print(f'[OK] {source} {code}：{len(data)} 門')
+            routes.remove(source)
+            routes.insert(0,source)
+            streak=0
             break
-        except Exception as exc:
-            print(f"::warning::開課單位 {origin} 讀取失敗：{exc}")
-    else:
-        print("無可用開課單位，保留原檔")
-        return 1
-
-    state = ROOT / ".progress1152-v4.json"
-    done = {}
-    if state.exists():
-        saved = json.loads(state.read_text(encoding="utf8"))
-        if saved.get("semester") == SEMESTER:
-            done = {k:v for k,v in saved["done"].items() if 0 <= time.time()-v["time"] < 86400}
-    pending = sorted((u for u in units if u["code"] not in done),
-                     key=lambda u: u["code"] != "961")
-    print(f"本次待查 {len(pending)}/{len(units)}，優先測試尚未取得的 961")
-    deadline = time.monotonic()+1800
-    streak = 0
-    for unit in pending:
-        if time.monotonic() >= deadline or streak >= 3:
-            print("::warning::連續失敗或已達30分鐘，暫停查詢")
-            break
-        time.sleep(1.5)
-        try:
-            code, courses = fetch_unit_courses(unit)
-            if any(not isinstance(c,dict) or not c.get("subNum") or not c.get("subNam")
-                   or str(c.get("semester") or SEMESTER)!=SEMESTER for c in courses):
-                raise ValueError("課號、名稱或學期不符")
-            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-            done[code] = dict(time=time.time(), rows=[flatten_course(c,unit,now) for c in courses])
-            print(f"[OK] {code} {unit['name']}：{len(courses)}門")
-            streak = 0
-        except Exception as exc:
-            print(f"[ERROR] {exc}")
-            streak += 1
-            if streak == 2:
-                time.sleep(12)
-        atomic_json(state,dict(semester=SEMESTER,done=done))
-    missing = [u["code"] for u in units if u["code"] not in done]
+        else:
+            streak+=1
+    missing=[u['code'] for u in units if u['code'] not in done]
+    summary(f"1152：完成 {len(units)-len(missing)}/{len(units)} 個單位。")
     if missing:
-        atomic_json(state,dict(semester=SEMESTER,done=done))
-        print(f"尚缺 {len(missing)} 個單位，保留正式檔，下次接續。前10個：{missing[:10]}")
+        summary('未發布，尚缺：'+', '.join(missing[:20])+' 等。')
         return 1
-    rows = deduplicate([row for u in units for row in done[u["code"]]["rows"]])
-    fetched_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    failures = {}
-
-    if len(rows) < MIN_COURSES:
-        print(f"課程總數異常（僅{len(rows)}門），停止更新。", file=sys.stderr)
-        return 1
-
-    metadata = {
-        "status": "ok" if not failures else "partial_with_fallback",
-        "semester": SEMESTER,
-        "updatedAtUtc": fetched_at,
-        "courseCount": len(rows),
-        "unitCount": len(units),
-        "unitsSource": origin,
-        "failedUnits": failures,
-        "source": BASE if DIRECT else PROXY_URL,
-    }
-    if not all(row["subNum"].strip() and row["semester"]==SEMESTER for row in rows):
-        return 1
-    write_outputs(rows, unit_tree, metadata)
-    atomic_json(state,dict(semester=SEMESTER,done={}))
-    print(f"完成：{len(units)}個單位、{len(rows)}門課程")
+    rows=deduplicate([r for u in units for r in done[u['code']]['rows']])
+    previous=0
+    if CSV_FILE.exists():
+        with CSV_FILE.open(encoding='utf-8-sig',newline='') as f:
+            previous=sum(1 for _ in csv.DictReader(f))
+    if (len(rows)<max(500,previous*.85) or len({r['subNum'].strip() for r in rows})!=len(rows)
+            or any(r['semester']!='1152' or not r['subNum'].strip() or not r['subNam'].strip() for r in rows)):
+        done.clear()
+        save()
+        raise ValueError('資料量、學期或課號異常，停止更新，下次重抓')
+    meta=dict(status='ok',semester=SEMESTER,updatedAtUtc=datetime.now(timezone.utc).isoformat(timespec='seconds'),
+              courseCount=len(rows),unitCount=len(units),unitsSource='cached',failedUnits={},
+              source=sorted({v['source'] for v in done.values()}))
+    write_outputs(rows,None,meta)
+    summary(f"驗證通過：{len(rows)} 門，待 Git 提交。")
     return 0
 
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__=='__main__':
+    if '--clear' in sys.argv:
+        atomic_json(STATE,dict(done={}))
+    else:
+        raise SystemExit(diagnose() if '--diagnose' in sys.argv else update())
