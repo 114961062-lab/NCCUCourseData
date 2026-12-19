@@ -4,7 +4,7 @@
   "seedImported": true,
   "status": "partial",
   "updatedAtUtc": null,
-  "checkedAtUtc": "2026-12-19T21:48:51.198806+00:00",
+  "checkedAtUtc": "2026-12-19T21:51:42.653981+00:00",
   "unitCount": 279,
   "courseCount": 2815,
   "successfulUnits": [],
@@ -12,11 +12,13 @@
     "115": "URLError: <urlopen error timed out>",
     "117": "URLError: <urlopen error timed out>",
     "116": "URLError: <urlopen error timed out>",
+    "142": "URLError: <urlopen error timed out>",
     "120": "URLError: <urlopen error timed out>",
     "113": "URLError: <urlopen error timed out>",
     "114": "URLError: <urlopen error timed out>",
     "130": "URLError: <urlopen error timed out>",
     "123": "URLError: <urlopen error timed out>",
+    "140": "URLError: <urlopen error timed out>",
     "139": "URLError: <urlopen error timed out>",
     "133": "URLError: <urlopen error timed out>",
     "134": "URLError: <urlopen error timed out>",
@@ -41,14 +43,22 @@
     "122": "URLError: <urlopen error timed out>",
     "121": "URLError: <urlopen error timed out>",
     "124": "URLError: <urlopen error timed out>",
+    "141": "URLError: <urlopen error timed out>",
     "131": "URLError: <urlopen error timed out>",
     "127": "URLError: <urlopen error timed out>",
     "125": "URLError: <urlopen error timed out>",
     "101": "URLError: <urlopen error timed out>",
+    "151": "URLError: <urlopen error timed out>",
     "100": "URLError: <urlopen error timed out>",
     "104": "URLError: <urlopen error timed out>",
+    "154": "URLError: <urlopen error timed out>",
+    "155": "URLError: <urlopen error timed out>",
+    "156": "URLError: <urlopen error timed out>",
     "103": "URLError: <urlopen error timed out>",
-    "102": "URLError: <urlopen error timed out>"
+    "153": "URLError: <urlopen error timed out>",
+    "157": "URLError: <urlopen error timed out>",
+    "102": "URLError: <urlopen error timed out>",
+    "152": "URLError: <urlopen error timed out>"
   },
   "coveragePercent": 0.0,
   "units": {
@@ -66,7 +76,10 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "2S3": {},
-    "142": {},
+    "142": {
+      "attempt": "2026-12-19T21:49:26.099435+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "120": {
       "attempt": "2026-12-19T21:43:09.848419+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -88,7 +101,10 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "2S2": {},
-    "140": {},
+    "140": {
+      "attempt": "2026-12-19T21:48:52.741809+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "139": {
       "attempt": "2026-12-19T21:48:34.352655+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -189,7 +205,10 @@
       "attempt": "2026-12-19T21:44:18.238037+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "141": {},
+    "141": {
+      "attempt": "2026-12-19T21:49:09.580716+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "131": {
       "attempt": "2026-12-19T21:46:18.388045+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -299,7 +318,10 @@
       "attempt": "2026-12-19T14:32:42.791382+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "151": {},
+    "151": {
+      "attempt": "2026-12-19T21:49:43.132314+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "100": {
       "attempt": "2026-12-19T14:32:25.816090+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -310,17 +332,29 @@
       "attempt": "2026-12-19T14:33:33.746745+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "154": {},
+    "154": {
+      "attempt": "2026-12-19T21:50:34.376360+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "912": {},
     "913": {},
-    "155": {},
-    "156": {},
+    "155": {
+      "attempt": "2026-12-19T21:50:51.374760+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
+    "156": {
+      "attempt": "2026-12-19T21:51:08.256087+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "163": {},
     "103": {
       "attempt": "2026-12-19T14:33:17.020165+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "153": {},
+    "153": {
+      "attempt": "2026-12-19T21:50:17.364480+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "160": {},
     "161": {},
     "265": {},
@@ -434,12 +468,18 @@
     "260": {},
     "911": {},
     "1T3": {},
-    "157": {},
+    "157": {
+      "attempt": "2026-12-19T21:51:25.521577+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "102": {
       "attempt": "2026-12-19T14:32:59.824160+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "152": {},
+    "152": {
+      "attempt": "2026-12-19T21:50:00.521793+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "900": {},
     "171": {},
     "172": {},
