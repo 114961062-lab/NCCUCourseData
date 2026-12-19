@@ -22,15 +22,6 @@ UNITS_FILE = DATA_DIR / "units.json"
 METADATA_FILE = DATA_DIR / "metadata_1152.json"
 
 SEMESTER = "1152"
-PROXY_URL = os.getenv(
-    "NCCU_PROXY_URL",
-    "https://nccu-course-proxy.114961062.workers.dev",
-).rstrip("/")
-MAX_WORKERS = max(1, min(int(os.getenv("NCCU_MAX_WORKERS", "3")), 5))
-RETRIES = max(1, int(os.getenv("NCCU_RETRIES", "2")))
-TIMEOUT_SECONDS = max(10, int(os.getenv("NCCU_TIMEOUT_SECONDS", "60")))
-MIN_COURSES = max(1, int(os.getenv("NCCU_MIN_COURSES", "500")))
-
 FIELDNAMES = [
     "semester", "collegeCode", "collegeName", "departmentCode",
     "departmentName", "departmentLevel", "subNum", "subNam", "teaNam",
@@ -161,16 +152,15 @@ def write_outputs(rows: list[dict], unit_tree, metadata: dict) -> None:
 import hashlib
 import re
 
-STATE = ROOT / ".nccu1152-v6.json"
+STATE = ROOT / ".nccu1152-v8.json"
 BASE = "https://es.nccu.edu.tw/course/zh-TW/"
 
 def query(route, term, code):
     url = (BASE + urllib.parse.quote(f":sem={term} :dp3={code} ", safe="") + "/"
-           if route == "direct" else PROXY_URL + "/courses?" +
-           urllib.parse.urlencode({"semester":term,"dp3":code}))
-    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/6"})
+          )
+    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/8"})
     try:
-        with urllib.request.urlopen(req, timeout=40) as res:
+        with urllib.request.urlopen(req, timeout=25) as res:
             data = json.loads(res.read().decode("utf-8-sig"))
     except urllib.error.HTTPError as e:
         body=e.read(1024)
@@ -185,7 +175,7 @@ def query(route, term, code):
         if not isinstance(c,dict) or not all(str(c.get(k) or '').strip() for k in ('subNum','subNam')):
             raise ValueError("課程缺少課號或名稱")
         marker = re.search(r'/teaschm/(\d{4})/',str(c.get('subSetUrl','')))
-        if (str(c.get('semester') or term)!=term or str(c.get('s') or term[-1])!=term[-1]
+        if (str(c.get('y') or term[:3])!=term[:3] or str(c.get('semester') or term)!=term or str(c.get('s') or term[-1])!=term[-1]
                 or (marker and marker[1]!=term)):
             raise ValueError("學期不符")
     return data
@@ -196,43 +186,42 @@ def summary(line):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf8') as f:
             print(line,file=f)
 
-def diagnose():
-    summary('|學期|單位|路徑|秒數|結果|')
-    summary('|---|---|---|---:|---|')
-    hits=0
-    for code in ('961','137'):
-        for term in ('1152','1151'):
-            for route in ('direct','worker'):
-                start=time.monotonic()
-                try:
-                    data=query(route,term,code)
-                    result=f'{len(data)} 門' if data else '空陣列'
-                    hits+=int(bool(data) and term=='1152')
-                except Exception as e:
-                    result=str(e)[:150].replace('|','/').replace('\n',' ')
-                summary(f'|{term}|{code}|{route}|{time.monotonic()-start:.1f}|{result}|')
+def probe():
+    for code in ("961","651","601"):
+        try:
+            courses=query("direct",SEMESTER,code)
+            if not courses:
+                raise ValueError("空清單")
+            summary(f"預檢通過：{code}，{len(courses)} 門")
+            return True
+        except Exception as error:
+            summary(f"預檢 {code} 失敗：{error}")
+            if code!="601":
                 time.sleep(2)
-    return 0 if hits else 1
+    summary("三次預檢失敗，停止查詢並保留原檔。")
+    return False
 
 def update():
+    if not probe():
+        return 1
     units=parse_units(json.loads(UNITS_FILE.read_text(encoding='utf-8-sig')))
     if len(units)<200:
         raise ValueError('單位清單不足，請檢查 data/units.json')
     fingerprint=hashlib.sha256(UNITS_FILE.read_bytes()).hexdigest()
     done={}
     if STATE.exists() and os.getenv('RESET')!='true':
-        saved=json.loads(STATE.read_text())
+        saved=json.loads(STATE.read_text(encoding="utf8"))
         if saved.get('units')==fingerprint:
             done={k:v for k,v in saved['done'].items() if 0<=time.time()-v['ts']<86400}
     def save():
         atomic_json(STATE,dict(units=fingerprint,done=done))
     save()
-    route=os.getenv('ROUTE','auto')
-    routes=['direct','worker'] if route=='auto' else [route]
+    route='direct'
+    routes=[route]
     pending=sorted([u for u in units if u['code'] not in done],key=lambda u:u['code']!='961')
     deadline=time.monotonic()+1800
     streak=0
-    print(f'V6 | {route} | 已完成 {len(done)}/{len(units)}')
+    print(f'V8 | {route} | 已完成 {len(done)}/{len(units)}')
     for i,u in enumerate(pending):
         if streak>=3 or time.monotonic()>=deadline:
             print('連續三單位失敗' if streak>=3 else '達30分鐘上限')
@@ -266,6 +255,10 @@ def update():
         summary('未發布，尚缺：'+', '.join(missing[:20])+' 等。')
         return 1
     rows=deduplicate([r for u in units for r in done[u['code']]['rows']])
+    if not {'601','651','652','961'} <= {r['departmentCode'] for r in rows}:
+        done.clear()
+        save()
+        raise ValueError('法學院四個單位資料不完整，保留原檔')
     previous=0
     if CSV_FILE.exists():
         with CSV_FILE.open(encoding='utf-8-sig',newline='') as f:
@@ -286,4 +279,4 @@ if __name__=='__main__':
     if '--clear' in sys.argv:
         atomic_json(STATE,dict(done={}))
     else:
-        raise SystemExit(diagnose() if '--diagnose' in sys.argv else update())
+        raise SystemExit(int(not probe()) if '--diagnose' in sys.argv else update())
