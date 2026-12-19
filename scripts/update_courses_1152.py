@@ -136,38 +136,25 @@ def atomic_json(path: Path, payload) -> None:
     temp.replace(path)
 
 
-def write_outputs(rows: list[dict], unit_tree, metadata: dict) -> None:
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    csv_temp = CSV_FILE.with_suffix(".csv.tmp")
-    with csv_temp.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDNAMES, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
-    csv_temp.replace(CSV_FILE)
-    if metadata["unitsSource"] == "online":
-        atomic_json(UNITS_FILE, unit_tree)
-    atomic_json(METADATA_FILE, metadata)
-
-
-import hashlib
 import re
 
-STATE = ROOT / ".nccu1152-v8.json"
+import subprocess
+class Pause(Exception): pass
 BASE = "https://es.nccu.edu.tw/course/zh-TW/"
 
 def query(route, term, code):
     url = (BASE + urllib.parse.quote(f":sem={term} :dp3={code} ", safe="") + "/"
           )
-    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/8"})
+    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/9"})
     try:
-        with urllib.request.urlopen(req, timeout=25) as res:
+        with urllib.request.urlopen(req, timeout=15) as res:
             data = json.loads(res.read().decode("utf-8-sig"))
     except urllib.error.HTTPError as e:
         body=e.read(1024)
         upstream=re.search(rb'"status"\s*:\s*(\d{3})',body)
         msg=f"HTTP {e.code}, upstream={upstream[1].decode() if upstream else '-'}, Ray={e.headers.get('CF-Ray','-')}"
         if e.code in (401,403,429) or (upstream and upstream[1] in (b'401',b'403',b'429')):
-            raise SystemExit(msg)
+            raise Pause(msg)
         raise ValueError(msg) from e
     if not isinstance(data,list):
         raise ValueError("格式非課程陣列")
@@ -186,97 +173,128 @@ def summary(line):
         with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf8') as f:
             print(line,file=f)
 
-def probe():
-    for code in ("961","651","601"):
-        try:
-            courses=query("direct",SEMESTER,code)
-            if not courses:
-                raise ValueError("空清單")
-            summary(f"預檢通過：{code}，{len(courses)} 門")
-            return True
-        except Exception as error:
-            summary(f"預檢 {code} 失敗：{error}")
-            if code!="601":
-                time.sleep(2)
-    summary("三次預檢失敗，停止查詢並保留原檔。")
-    return False
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
-def update():
-    if not probe():
-        return 1
-    units=parse_units(json.loads(UNITS_FILE.read_text(encoding='utf-8-sig')))
+def read(path):
+    with path.open(encoding="utf-8-sig",newline="") as f:
+        reader=csv.DictReader(f)
+        if reader.fieldnames!=FIELDNAMES:
+            raise ValueError(f"{path} 欄位不符，停止寫入")
+        result={}
+        for r in reader:
+            key=r["subNum"].strip()
+            if not key or key in result or r["semester"]!="1152" or not r["departmentCode"] or not r["subNam"].strip():
+                raise ValueError("既有資料異常，停止寫入")
+            result[key]=r
+        if not result:
+            raise ValueError("空白 CSV")
+        return result
+
+def push():
+    def git(*args):
+        subprocess.run(["git",*args],check=True,cwd=ROOT)
+    git("add","--","data/metadata_1152.json","data/nccu_courses_1152.csv")
+    git("commit","-m","115-2 V9 保存課程與單位進度")
+    git("push","origin","HEAD:main")
+
+def run():
+    units={u["code"]:u for u in parse_units(json.loads(UNITS_FILE.read_text(encoding="utf-8-sig")))}
     if len(units)<200:
-        raise ValueError('單位清單不足，請檢查 data/units.json')
-    fingerprint=hashlib.sha256(UNITS_FILE.read_bytes()).hexdigest()
-    done={}
-    if STATE.exists() and os.getenv('RESET')!='true':
-        saved=json.loads(STATE.read_text(encoding="utf8"))
-        if saved.get('units')==fingerprint:
-            done={k:v for k,v in saved['done'].items() if 0<=time.time()-v['ts']<86400}
-    def save():
-        atomic_json(STATE,dict(units=fingerprint,done=done))
-    save()
-    route='direct'
-    routes=[route]
-    pending=sorted([u for u in units if u['code'] not in done],key=lambda u:u['code']!='961')
+        raise ValueError("單位清單不足")
+    old=json.loads(METADATA_FILE.read_text(encoding="utf-8-sig")) if METADATA_FILE.exists() else {}
+    records=old.get("units",{}) if old.get("version")==9 and CSV_FILE.exists() else {}
+    rows=read(CSV_FILE) if CSV_FILE.exists() else {}
+    original=rows.copy()
+    originalCount=len(rows)
+    seed=Path(__file__).with_name("seed_1152.csv")
+    if seed.exists() and not old.get("seedImported") and len(rows)<500:
+        for key,r in read(seed).items():
+            rows.setdefault(key,r)
+    added=len(rows)>originalCount
+    if added and originalCount:
+        rows=original
+    groups={}
+    for r in list(rows.values())+old.get("crossListings",[]):
+        groups.setdefault(r["departmentCode"],{})[r["subNum"].strip()]=r
+    for c in units:
+        records.setdefault(c,{})
+    queue=sorted(units,key=lambda c:(bool(records[c].get("success")),records[c].get("attempt",""),c))
     deadline=time.monotonic()+1800
-    streak=0
-    print(f'V8 | {route} | 已完成 {len(done)}/{len(units)}')
-    for i,u in enumerate(pending):
-        if streak>=3 or time.monotonic()>=deadline:
-            print('連續三單位失敗' if streak>=3 else '達30分鐘上限')
+    hits=tries=0
+    stop=False
+    limit=int(os.getenv("BATCHES") or "28")
+    for pos in range(0,min(len(queue),10*limit),10):
+        if time.monotonic()>=deadline:
             break
-        if i%20==0:
-            print(f'第 {i//20+1} 批')
-            if i: time.sleep(8)
-        code=u['code']
-        for source in routes[:]:
-            time.sleep(1.5)
+        for code in queue[pos:pos+10]:
+            if time.monotonic()>=deadline:
+                break
+            rec=records[code]
+            rec["attempt"]=now()
+            tries+=1
             try:
-                data=query(source,SEMESTER,code)
-                if not data and code in ('961','137'):
-                    raise ValueError('指標單位回傳空資料')
-            except Exception as e:
-                print(f'[WARN] {source} {code}: {e}')
-                continue
-            now=datetime.now(timezone.utc).isoformat(timespec='seconds')
-            done[code]=dict(ts=time.time(),source=source,rows=[flatten_course(c,u,now) for c in data])
-            save()
-            print(f'[OK] {source} {code}：{len(data)} 門')
-            routes.remove(source)
-            routes.insert(0,source)
-            streak=0
+                data=query("direct",SEMESTER,code)
+                stamp=now()
+                fresh={str(a["subNum"]).strip():flatten_course(a,units[code],stamp) for a in data}
+                n=len(groups.get(code,{}))
+                if len(fresh)<n*.85 or (not fresh and code in ("601","651","652","961")):
+                    raise ValueError(f"門數異常 {n} → {len(fresh)}")
+                if not fresh and not rec.get("emptySeen"):
+                    rec["emptySeen"]=stamp
+                    raise ValueError("首次空清單，待下次確認")
+                groups[code]=fresh
+                rec.update(success=stamp,count=len(fresh))
+                rec.pop("error",None)
+                if fresh:
+                    rec.pop("emptySeen",None)
+                hits+=1
+                print(f"[OK] {code}: {len(fresh)}")
+            except (OSError,ValueError,Pause) as e:
+                rec["error"]=f"{type(e).__name__}: {e!s}"[:180]
+                print(f"[WARN] {code}: {rec['error']}")
+                if isinstance(e,Pause):
+                    stop=True
+                    break
+            time.sleep(1.5)
+        if added and hits and originalCount:
+            for key,r in read(seed).items():
+                c=r["departmentCode"]
+                if key not in original and not records.get(c,{}).get("success"):
+                    groups.setdefault(c,{}).setdefault(key,r)
+        indexed={}
+        extras=[]
+        for c in sorted(groups,key=lambda c:(c not in ("601","651","652","961"),c)):
+            for key,r in groups[c].items():
+                if key in indexed:
+                    extras.append(r)
+                else:
+                    indexed[key]=r
+        if not indexed:
+            raise ValueError("沒有可發布的課程，請上傳 seed_1152.csv")
+        ok=[c for c in units if records[c].get("success")]
+        errors={c:records[c]["error"] for c in units if "error" in records[c]}
+        if hits or (added and not originalCount):
+            tmp=CSV_FILE.with_suffix(".tmp")
+            with tmp.open("w",encoding="utf-8-sig",newline="") as f:
+                writer=csv.DictWriter(f,fieldnames=FIELDNAMES)
+                writer.writeheader()
+                writer.writerows(deduplicate(list(indexed.values())))
+            assert len(read(tmp))==len(indexed)
+            tmp.replace(CSV_FILE)
+            rows=indexed
+        meta=dict(version=9,semester=SEMESTER,seedImported=bool(old.get("seedImported") or (seed.exists() and (hits or not originalCount or originalCount>=187))),
+                  status="ok" if len(ok)==len(units) and not errors else "partial",
+                  updatedAtUtc=now() if hits or (added and not originalCount) else old.get("updatedAtUtc"),checkedAtUtc=now(),
+                  unitCount=len(units),courseCount=len(rows),successfulUnits=ok,failedUnits=errors,
+                  coveragePercent=round(100*len(ok)/len(units),2),units=records,crossListings=extras)
+        atomic_json(METADATA_FILE,meta)
+        summary(f"第 {pos//10+1} 批：本次成功 {hits}/{tries}，累計驗證 {len(ok)}/{len(units)}，CSV {len(rows)} 門。")
+        if "--publish" in sys.argv:
+            push()
+        if stop:
             break
-        else:
-            streak+=1
-    missing=[u['code'] for u in units if u['code'] not in done]
-    summary(f"1152：完成 {len(units)-len(missing)}/{len(units)} 個單位。")
-    if missing:
-        summary('未發布，尚缺：'+', '.join(missing[:20])+' 等。')
-        return 1
-    rows=deduplicate([r for u in units for r in done[u['code']]['rows']])
-    if not {'601','651','652','961'} <= {r['departmentCode'] for r in rows}:
-        done.clear()
-        save()
-        raise ValueError('法學院四個單位資料不完整，保留原檔')
-    previous=0
-    if CSV_FILE.exists():
-        with CSV_FILE.open(encoding='utf-8-sig',newline='') as f:
-            previous=sum(1 for _ in csv.DictReader(f))
-    if (len(rows)<max(500,previous*.85) or len({r['subNum'].strip() for r in rows})!=len(rows)
-            or any(r['semester']!='1152' or not r['subNum'].strip() or not r['subNam'].strip() for r in rows)):
-        done.clear()
-        save()
-        raise ValueError('資料量、學期或課號異常，停止更新，下次重抓')
-    meta=dict(status='ok',semester=SEMESTER,updatedAtUtc=datetime.now(timezone.utc).isoformat(timespec='seconds'),
-              courseCount=len(rows),unitCount=len(units),unitsSource='cached',failedUnits={},
-              source=sorted({v['source'] for v in done.values()}))
-    write_outputs(rows,None,meta)
-    summary(f"驗證通過：{len(rows)} 門，待 Git 提交。")
-    return 0
+    return 0 if hits and not stop else 1
 
-if __name__=='__main__':
-    if '--clear' in sys.argv:
-        atomic_json(STATE,dict(done={}))
-    else:
-        raise SystemExit(int(not probe()) if '--diagnose' in sys.argv else update())
+if __name__=="__main__":
+    raise SystemExit(run())
