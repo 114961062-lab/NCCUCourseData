@@ -1,0 +1,73 @@
+name: 政大115-2 連線診斷 V10
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: 比較首頁和兩學期的法碩專班資料
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -u - <<'PY'
+          import os, json, urllib.request, urllib.error, time, subprocess, pathlib, shutil
+          def report(line):
+              print(line)
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as f:
+                  print(line,file=f)
+          report("## "+os.environ["RUNNER_OS"])
+          report("|項目|工具|秒數|結果|")
+          report("|---|---|---:|---|")
+          urls={"首頁":"https://qrysub.nccu.edu.tw/"}
+          for term in ("1152","1151"):
+              urls[term]="https://es.nccu.edu.tw/course/zh-TW/%3Asem%3D"+term+"%20%3Adp3%3D961%20/"
+          ua="NCCUCourseData/9"
+          for term,url in urls.items():
+              for tool in ("Python","curl"):
+                  start=time.monotonic()
+                  status=0
+                  try:
+                      accept="application/json" if term!="首頁" else "text/html"
+                      if tool=="Python":
+                          req=urllib.request.Request(url,headers={"User-Agent":ua,"Accept":accept})
+                          with urllib.request.urlopen(req,timeout=15) as res:
+                              status=res.status
+                              body=res.read()
+                      else:
+                          path=pathlib.Path("response.tmp")
+                          proc=subprocess.run([shutil.which("curl"),"-sS","-L","--max-time","20","-A",ua,"-H","Accept: "+accept,"-o",str(path),"-w","%{http_code} DNS=%{time_namelookup} TCP=%{time_connect} TLS=%{time_appconnect} 首位元組=%{time_starttransfer}",url],capture_output=True,timeout=25)
+                          info=proc.stdout.decode(errors="replace")
+                          print(term,info)
+                          if proc.returncode:
+                              raise RuntimeError("curl "+str(proc.returncode)+" "+info)
+                          status=int(info[:3])
+                          body=path.read_bytes()
+                      result=f"HTTP {status}，{len(body)} bytes"
+                      if term!="首頁" and status==200:
+                          rows=json.loads(body.decode("utf-8-sig"))
+                          if isinstance(rows,list) and rows and all(isinstance(r,dict) and r.get("subNum") and r.get("subNam") and str(r.get("y"))+str(r.get("s"))==term for r in rows):
+                              result=f"有效課程 {len(rows)} 門"
+                          else:
+                              result="HTTP 200，空清單或格式、學期不符"
+                  except urllib.error.HTTPError as e:
+                      status=e.code
+                      result=f"HTTP {status}"
+                  except Exception as e:
+                      result=f"{type(e).__name__}: {e}".replace("|","/").replace("\n"," ")[:180]
+                  report(f"|{term}|{tool}|{time.monotonic()-start:.1f}|{result}|")
+                  if status in (401,403,429):
+                      report("此環境停止查詢：拒絕存取或限流。")
+                      raise SystemExit(0)
+                  time.sleep(2)
+          PY
