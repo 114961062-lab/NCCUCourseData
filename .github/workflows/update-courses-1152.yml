@@ -1,59 +1,78 @@
-name: 更新政大115-2全校課程 V6
+name: 政大115-2 GitHub 直連 V8
 on:
   workflow_dispatch:
     inputs:
-      route:
+      mode:
         type: choice
-        options: [auto, direct, worker]
-        default: auto
-        description: 連線方式
+        options: [diagnose, update]
+        default: diagnose
+        description: 預檢或完整更新
       reset:
         type: boolean
         default: false
-        description: 清除進度重新抓取
+        description: 忽略先前進度
   schedule:
-    - cron: "37 */6 * * *"
+    - cron: '37 */6 * * *'
 permissions:
   contents: write
 concurrency:
-  group: nccu-1152
+  group: nccu-1152-v8
   cancel-in-progress: false
 jobs:
-  update:
+  fetch:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ROUTE: ${{ inputs.route || 'auto' }}
+      PYTHONUTF8: '1'
       RESET: ${{ inputs.reset }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: main
-          fetch-depth: 1
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: 測試 GitHub 直連政大
+        if: inputs.mode == 'diagnose'
+        run: python -u scripts/update_courses_1152.py --diagnose
       - uses: actions/cache/restore@v5
+        if: inputs.mode != 'diagnose'
         with:
-          path: .nccu1152-v6.json
-          key: nccu1152-v6-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: nccu1152-v6-
-      - name: 抓取並驗證全校課程
+          path: .nccu1152-v8.json
+          key: nccu1152-v8-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nccu1152-v8-
+      - name: 預檢及抓取
+        if: inputs.mode != 'diagnose'
         run: python -u scripts/update_courses_1152.py
-      - name: 僅提交1152課程及摘要
+      - uses: actions/cache/save@v5
+        if: failure() && inputs.mode != 'diagnose' && hashFiles('.nccu1152-v8.json') != ''
+        with:
+          path: .nccu1152-v8.json
+          key: nccu1152-v8-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode != 'diagnose'
+        with:
+          name: courses
+          path: |
+            data/nccu_courses_1152.csv
+            data/metadata_1152.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: 提交115-2課程與摘要
+        if: inputs.mode != 'diagnose'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- data/nccu_courses_1152.csv data/metadata_1152.json
           if ! git diff --cached --quiet; then
-            git commit -m "更新政大115-2全校課程"
+            git commit -m "更新政大115-2全校課程 V8"
             git push origin HEAD:main
           fi
-          python scripts/update_courses_1152.py --clear
-          echo "1152 更新完成" >> "$GITHUB_STEP_SUMMARY"
+      - if: inputs.mode != 'diagnose'
+        run: python scripts/update_courses_1152.py --clear
       - uses: actions/cache/save@v5
-        if: always() && hashFiles('.nccu1152-v6.json') != ''
+        if: inputs.mode != 'diagnose'
         with:
-          path: .nccu1152-v6.json
-          key: nccu1152-v6-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .nccu1152-v8.json
+          key: nccu1152-v8-${{ github.run_id }}-${{ github.run_attempt }}-clear
