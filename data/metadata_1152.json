@@ -4,7 +4,7 @@
   "seedImported": true,
   "status": "partial",
   "updatedAtUtc": null,
-  "checkedAtUtc": "2026-12-19T21:43:08.033178+00:00",
+  "checkedAtUtc": "2026-12-19T21:46:00.362594+00:00",
   "unitCount": 279,
   "courseCount": 2815,
   "successfulUnits": [],
@@ -12,18 +12,28 @@
     "115": "URLError: <urlopen error timed out>",
     "117": "URLError: <urlopen error timed out>",
     "116": "URLError: <urlopen error timed out>",
+    "120": "URLError: <urlopen error timed out>",
     "113": "URLError: <urlopen error timed out>",
     "114": "URLError: <urlopen error timed out>",
+    "123": "URLError: <urlopen error timed out>",
     "118": "URLError: <urlopen error timed out>",
     "110": "URLError: <urlopen error timed out>",
     "112": "URLError: <urlopen error timed out>",
+    "128": "URLError: <urlopen error timed out>",
+    "126": "URLError: <urlopen error timed out>",
     "119": "URLError: <urlopen error timed out>",
     "111": "URLError: <urlopen error timed out>",
     "105": "URLError: <urlopen error timed out>",
     "106": "URLError: <urlopen error timed out>",
     "107": "URLError: <urlopen error timed out>",
+    "129": "URLError: <urlopen error timed out>",
     "108": "URLError: <urlopen error timed out>",
     "109": "URLError: <urlopen error timed out>",
+    "122": "URLError: <urlopen error timed out>",
+    "121": "URLError: <urlopen error timed out>",
+    "124": "URLError: <urlopen error timed out>",
+    "127": "URLError: <urlopen error timed out>",
+    "125": "URLError: <urlopen error timed out>",
     "101": "URLError: <urlopen error timed out>",
     "100": "URLError: <urlopen error timed out>",
     "104": "URLError: <urlopen error timed out>",
@@ -47,7 +57,10 @@
     },
     "2S3": {},
     "142": {},
-    "120": {},
+    "120": {
+      "attempt": "2026-12-19T21:43:09.848419+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "113": {
       "attempt": "2026-12-19T21:41:07.437084+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -57,7 +70,10 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "130": {},
-    "123": {},
+    "123": {
+      "attempt": "2026-12-19T21:44:01.099506+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "2S2": {},
     "140": {},
     "139": {},
@@ -77,8 +93,14 @@
       "attempt": "2026-12-19T21:40:50.312858+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "128": {},
-    "126": {},
+    "128": {
+      "attempt": "2026-12-19T21:45:26.668306+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
+    "126": {
+      "attempt": "2026-12-19T21:44:52.363292+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "2S7": {},
     "9S1": {},
     "119": {
@@ -104,7 +126,10 @@
       "attempt": "2026-12-19T14:34:24.324422+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "129": {},
+    "129": {
+      "attempt": "2026-12-19T21:45:43.364242+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "2S5": {},
     "138": {},
     "108": {
@@ -115,15 +140,30 @@
       "attempt": "2026-12-19T14:34:58.040637+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "122": {},
-    "121": {},
-    "124": {},
+    "122": {
+      "attempt": "2026-12-19T21:43:44.224391+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
+    "121": {
+      "attempt": "2026-12-19T21:43:26.862008+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
+    "124": {
+      "attempt": "2026-12-19T21:44:18.238037+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "141": {},
     "131": {},
-    "127": {},
+    "127": {
+      "attempt": "2026-12-19T21:45:09.639810+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "2S8": {},
     "2S6": {},
-    "125": {},
+    "125": {
+      "attempt": "2026-12-19T21:44:35.336631+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P66": {},
     "P07": {},
     "P55": {},
