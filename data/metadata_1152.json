@@ -4,7 +4,7 @@
   "seedImported": true,
   "status": "partial",
   "updatedAtUtc": null,
-  "checkedAtUtc": "2026-12-20T12:56:34.186935+00:00",
+  "checkedAtUtc": "2026-12-20T12:59:23.385466+00:00",
   "unitCount": 279,
   "courseCount": 2815,
   "successfulUnits": [],
@@ -57,18 +57,24 @@
     "2S6": "URLError: <urlopen error timed out>",
     "125": "URLError: <urlopen error timed out>",
     "P07": "URLError: <urlopen error timed out>",
+    "P55": "URLError: <urlopen error timed out>",
     "P10": "URLError: <urlopen error timed out>",
     "3S1": "URLError: <urlopen error timed out>",
+    "P49": "URLError: <urlopen error timed out>",
     "P06": "URLError: <urlopen error timed out>",
     "P18": "URLError: <urlopen error timed out>",
+    "P51": "URLError: <urlopen error timed out>",
     "P30": "URLError: <urlopen error timed out>",
     "P40": "URLError: <urlopen error timed out>",
     "P28": "URLError: <urlopen error timed out>",
+    "P50": "URLError: <urlopen error timed out>",
     "P04": "URLError: <urlopen error timed out>",
     "P36": "URLError: <urlopen error timed out>",
+    "P54": "URLError: <urlopen error timed out>",
     "P03": "URLError: <urlopen error timed out>",
     "P34": "URLError: <urlopen error timed out>",
     "P22": "URLError: <urlopen error timed out>",
+    "P52": "URLError: <urlopen error timed out>",
     "P01": "URLError: <urlopen error timed out>",
     "P39": "URLError: <urlopen error timed out>",
     "P38": "URLError: <urlopen error timed out>",
@@ -77,13 +83,16 @@
     "P13": "URLError: <urlopen error timed out>",
     "P35": "URLError: <urlopen error timed out>",
     "3S2": "URLError: <urlopen error timed out>",
+    "P47": "URLError: <urlopen error timed out>",
     "P26": "URLError: <urlopen error timed out>",
     "P24": "URLError: <urlopen error timed out>",
     "P44": "URLError: <urlopen error timed out>",
+    "P56": "URLError: <urlopen error timed out>",
     "P31": "URLError: <urlopen error timed out>",
     "P02": "URLError: <urlopen error timed out>",
     "P46": "URLError: <urlopen error timed out>",
     "P09": "URLError: <urlopen error timed out>",
+    "P48": "URLError: <urlopen error timed out>",
     "P25": "URLError: <urlopen error timed out>",
     "3S6": "URLError: <urlopen error timed out>",
     "3S4": "URLError: <urlopen error timed out>",
@@ -108,6 +117,7 @@
     "P32": "URLError: <urlopen error timed out>",
     "P11": "URLError: <urlopen error timed out>",
     "3S3": "URLError: <urlopen error timed out>",
+    "P53": "URLError: <urlopen error timed out>",
     "P37": "URLError: <urlopen error timed out>",
     "3S7": "URLError: <urlopen error timed out>",
     "7S1": "URLError: <urlopen error timed out>",
@@ -447,7 +457,10 @@
       "attempt": "2026-12-20T06:02:23.357210+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P55": {},
+    "P55": {
+      "attempt": "2026-12-20T12:58:49.400409+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P10": {
       "attempt": "2026-12-20T06:03:14.960169+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -461,7 +474,10 @@
     "P75": {},
     "P76": {},
     "P78": {},
-    "P49": {},
+    "P49": {
+      "attempt": "2026-12-20T12:57:08.413232+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P06": {
       "attempt": "2026-12-20T06:02:06.838910+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -470,7 +486,10 @@
       "attempt": "2026-12-20T06:05:30.584180+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P51": {},
+    "P51": {
+      "attempt": "2026-12-20T12:57:42.107526+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P30": {
       "attempt": "2026-12-20T12:51:46.568672+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -483,7 +502,10 @@
       "attempt": "2026-12-20T12:51:12.802060+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P50": {},
+    "P50": {
+      "attempt": "2026-12-20T12:57:25.274858+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P67": {},
     "P04": {
       "attempt": "2026-12-20T06:01:33.469753+00:00",
@@ -493,7 +515,10 @@
       "attempt": "2026-12-20T12:53:27.493535+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P54": {},
+    "P54": {
+      "attempt": "2026-12-20T12:58:32.594821+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P03": {
       "attempt": "2026-12-20T06:01:16.615286+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -508,7 +533,10 @@
       "attempt": "2026-12-20T06:06:39.071975+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P52": {},
+    "P52": {
+      "attempt": "2026-12-20T12:57:58.631160+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P01": {
       "attempt": "2026-12-20T06:00:42.430283+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -542,7 +570,10 @@
       "attempt": "2026-12-20T05:37:47.158250+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P47": {},
+    "P47": {
+      "attempt": "2026-12-20T12:56:35.373401+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P26": {
       "attempt": "2026-12-20T06:07:46.272119+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -555,7 +586,10 @@
       "attempt": "2026-12-20T12:55:43.936748+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P56": {},
+    "P56": {
+      "attempt": "2026-12-20T12:59:06.258983+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P31": {
       "attempt": "2026-12-20T12:52:03.584231+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -572,7 +606,10 @@
       "attempt": "2026-12-20T06:02:56.837845+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
-    "P48": {},
+    "P48": {
+      "attempt": "2026-12-20T12:56:51.893089+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P25": {
       "attempt": "2026-12-20T06:07:29.419814+00:00",
       "error": "URLError: <urlopen error timed out>"
@@ -682,7 +719,10 @@
     "P77": {},
     "P59": {},
     "P64": {},
-    "P53": {},
+    "P53": {
+      "attempt": "2026-12-20T12:58:15.493145+00:00",
+      "error": "URLError: <urlopen error timed out>"
+    },
     "P37": {
       "attempt": "2026-12-20T12:53:45.722394+00:00",
       "error": "URLError: <urlopen error timed out>"
