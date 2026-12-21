@@ -4,7 +4,7 @@
   "seedImported": true,
   "status": "partial",
   "updatedAtUtc": null,
-  "checkedAtUtc": "2026-12-21T06:45:05.552326+00:00",
+  "checkedAtUtc": "2026-12-21T06:46:47.964008+00:00",
   "unitCount": 279,
   "courseCount": 2815,
   "successfulUnits": [],
@@ -480,7 +480,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P66": {
-      "attempt": "2026-12-20T13:01:55.674797+00:00",
+      "attempt": "2026-12-21T06:46:30.743379+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P07": {
@@ -696,7 +696,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P63": {
-      "attempt": "2026-12-20T13:01:05.616202+00:00",
+      "attempt": "2026-12-21T06:45:40.439267+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P27": {
@@ -732,7 +732,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P62": {
-      "attempt": "2026-12-20T13:00:49.089171+00:00",
+      "attempt": "2026-12-21T06:45:23.201255+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P33": {
@@ -740,7 +740,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P61": {
-      "attempt": "2026-12-20T13:00:32.266785+00:00",
+      "attempt": "2026-12-21T06:45:06.691838+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P41": {
@@ -760,7 +760,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P65": {
-      "attempt": "2026-12-20T13:01:38.664095+00:00",
+      "attempt": "2026-12-21T06:46:14.225534+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P16": {
@@ -812,7 +812,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "P64": {
-      "attempt": "2026-12-20T13:01:22.146938+00:00",
+      "attempt": "2026-12-21T06:45:56.958585+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "P53": {
