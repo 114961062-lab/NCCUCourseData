@@ -4,7 +4,7 @@
   "seedImported": true,
   "status": "partial",
   "updatedAtUtc": null,
-  "checkedAtUtc": "2026-12-21T16:40:15.273863+00:00",
+  "checkedAtUtc": "2026-12-22T01:02:23.525009+00:00",
   "unitCount": 279,
   "courseCount": 2815,
   "successfulUnits": [],
@@ -1000,7 +1000,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "305": {
-      "attempt": "2026-12-20T22:07:37.715079+00:00",
+      "attempt": "2026-12-22T01:01:00.949990+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "355": {
@@ -1012,7 +1012,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "300": {
-      "attempt": "2026-12-20T22:06:13.727524+00:00",
+      "attempt": "2026-12-22T00:59:37.980755+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "380": {
@@ -1024,11 +1024,11 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "301": {
-      "attempt": "2026-12-20T22:06:30.792941+00:00",
+      "attempt": "2026-12-22T00:59:54.890024+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "351": {
-      "attempt": "2026-12-20T22:08:45.648395+00:00",
+      "attempt": "2026-12-22T01:02:07.007244+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "361": {
@@ -1036,7 +1036,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "303": {
-      "attempt": "2026-12-20T22:07:04.206423+00:00",
+      "attempt": "2026-12-22T01:00:27.924756+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "353": {
@@ -1060,7 +1060,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "304": {
-      "attempt": "2026-12-20T22:07:21.056562+00:00",
+      "attempt": "2026-12-22T01:00:44.441047+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "354": {
@@ -1076,7 +1076,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "307": {
-      "attempt": "2026-12-20T22:08:11.299632+00:00",
+      "attempt": "2026-12-22T01:01:33.983118+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "357": {
@@ -1084,7 +1084,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "306": {
-      "attempt": "2026-12-20T22:07:54.501837+00:00",
+      "attempt": "2026-12-22T01:01:17.466511+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "356": {
@@ -1092,7 +1092,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "302": {
-      "attempt": "2026-12-20T22:06:47.441968+00:00",
+      "attempt": "2026-12-22T01:00:11.407015+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "352": {
@@ -1100,7 +1100,7 @@
       "error": "URLError: <urlopen error timed out>"
     },
     "308": {
-      "attempt": "2026-12-20T22:08:27.813693+00:00",
+      "attempt": "2026-12-22T01:01:50.492761+00:00",
       "error": "URLError: <urlopen error timed out>"
     },
     "358": {
