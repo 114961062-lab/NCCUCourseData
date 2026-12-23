@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
+
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -111,23 +111,6 @@ def flatten_course(course: dict, unit: dict, fetched_at: str) -> dict:
     }
 
 
-def deduplicate(rows: list[dict]) -> list[dict]:
-    unique: dict[str, dict] = {}
-    for row in rows:
-        key = row.get("subNum") or "|".join(
-            str(row.get(name, ""))
-            for name in ("departmentCode", "subNam", "teaNam", "subTime")
-        )
-        unique[key] = row
-    return sorted(
-        unique.values(),
-        key=lambda row: (
-            row.get("collegeCode", ""), row.get("departmentCode", ""),
-            row.get("subNum", ""),
-        ),
-    )
-
-
 def atomic_json(path: Path, payload) -> None:
     temp = path.with_suffix(path.suffix + ".tmp")
     with temp.open("w", encoding="utf-8") as handle:
@@ -138,14 +121,14 @@ def atomic_json(path: Path, payload) -> None:
 
 import re
 
-import subprocess
+
 class Pause(Exception): pass
 BASE = "https://es.nccu.edu.tw/course/zh-TW/"
 
 def query(route, term, code):
     url = (BASE + urllib.parse.quote(f":sem={term} :dp3={code} ", safe="") + "/"
           )
-    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/9"})
+    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/11"})
     try:
         with urllib.request.urlopen(req, timeout=15) as res:
             data = json.loads(res.read().decode("utf-8-sig"))
@@ -191,110 +174,98 @@ def read(path):
             raise ValueError("空白 CSV")
         return result
 
-def push():
-    def git(*args):
-        subprocess.run(["git",*args],check=True,cwd=ROOT)
-    git("add","--","data/metadata_1152.json","data/nccu_courses_1152.csv")
-    git("commit","-m","115-2 V9 保存課程與單位進度")
-    git("push","origin","HEAD:main")
+PROBES = ('961','601','703')
+
+def fetch(code):
+    time.sleep(1)
+    return query('direct', SEMESTER, code)
 
 def run():
-    units={u["code"]:u for u in parse_units(json.loads(UNITS_FILE.read_text(encoding="utf-8-sig")))}
-    if len(units)<200:
-        raise ValueError("單位清單不足")
-    old=json.loads(METADATA_FILE.read_text(encoding="utf-8-sig")) if METADATA_FILE.exists() else {}
-    records=old.get("units",{}) if old.get("version")==9 and CSV_FILE.exists() else {}
-    rows=read(CSV_FILE) if CSV_FILE.exists() else {}
-    original=rows.copy()
-    originalCount=len(rows)
-    seed=Path(__file__).with_name("seed_1152.csv")
-    if seed.exists() and not old.get("seedImported") and len(rows)<500:
-        for key,r in read(seed).items():
-            rows.setdefault(key,r)
-    added=len(rows)>originalCount
-    if added and originalCount:
-        rows=original
-    groups={}
-    for r in list(rows.values())+old.get("crossListings",[]):
-        groups.setdefault(r["departmentCode"],{})[r["subNum"].strip()]=r
-    for c in units:
-        records.setdefault(c,{})
-    queue=sorted(units,key=lambda c:(bool(records[c].get("success")),records[c].get("attempt",""),c))
-    deadline=time.monotonic()+1800
-    hits=tries=0
-    stop=False
-    limit=int(os.getenv("BATCHES") or "28")
-    for pos in range(0,min(len(queue),10*limit),10):
-        if time.monotonic()>=deadline:
-            break
-        for code in queue[pos:pos+10]:
-            if time.monotonic()>=deadline:
-                break
-            rec=records[code]
-            rec["attempt"]=now()
-            tries+=1
-            try:
-                data=query("direct",SEMESTER,code)
-                stamp=now()
-                fresh={str(a["subNum"]).strip():flatten_course(a,units[code],stamp) for a in data}
-                n=len(groups.get(code,{}))
-                if len(fresh)<n*.85 or (not fresh and code in ("601","651","652","961")):
-                    raise ValueError(f"門數異常 {n} → {len(fresh)}")
-                if not fresh and not rec.get("emptySeen"):
-                    rec["emptySeen"]=stamp
-                    raise ValueError("首次空清單，待下次確認")
-                groups[code]=fresh
-                rec.update(success=stamp,count=len(fresh))
-                rec.pop("error",None)
-                if fresh:
-                    rec.pop("emptySeen",None)
-                hits+=1
-                print(f"[OK] {code}: {len(fresh)}")
-            except (OSError,ValueError,Pause) as e:
-                rec["error"]=f"{type(e).__name__}: {e!s}"[:180]
-                print(f"[WARN] {code}: {rec['error']}")
-                if isinstance(e,Pause):
-                    stop=True
-                    break
-            time.sleep(1.5)
-        if added and hits and originalCount:
-            for key,r in read(seed).items():
-                c=r["departmentCode"]
-                if key not in original and not records.get(c,{}).get("success"):
-                    groups.setdefault(c,{}).setdefault(key,r)
-        indexed={}
-        extras=[]
-        for c in sorted(groups,key=lambda c:(c not in ("601","651","652","961"),c)):
-            for key,r in groups[c].items():
-                if key in indexed:
-                    extras.append(r)
-                else:
-                    indexed[key]=r
-        if not indexed:
-            raise ValueError("沒有可發布的課程，請上傳 seed_1152.csv")
-        ok=[c for c in units if records[c].get("success")]
-        errors={c:records[c]["error"] for c in units if "error" in records[c]}
-        if hits or (added and not originalCount):
-            tmp=CSV_FILE.with_suffix(".tmp")
-            with tmp.open("w",encoding="utf-8-sig",newline="") as f:
-                writer=csv.DictWriter(f,fieldnames=FIELDNAMES)
-                writer.writeheader()
-                writer.writerows(deduplicate(list(indexed.values())))
-            assert len(read(tmp))==len(indexed)
-            tmp.replace(CSV_FILE)
-            rows=indexed
-        meta=dict(version=9,semester=SEMESTER,seedImported=bool(old.get("seedImported") or (seed.exists() and (hits or not originalCount or originalCount>=187))),
-                  status="ok" if len(ok)==len(units) and not errors else "partial",
-                  updatedAtUtc=now() if hits or (added and not originalCount) else old.get("updatedAtUtc"),checkedAtUtc=now(),
-                  unitCount=len(units),courseCount=len(rows),successfulUnits=ok,failedUnits=errors,
-                  coveragePercent=round(100*len(ok)/len(units),2),units=records,crossListings=extras)
-        atomic_json(METADATA_FILE,meta)
-        summary(f"第 {pos//10+1} 批：本次成功 {hits}/{tries}，累計驗證 {len(ok)}/{len(units)}，CSV {len(rows)} 門。")
-        if "--publish" in sys.argv:
-            push()
-        if stop:
-            break
-    return 0 if hits and not stop else 1
+    old = read(CSV_FILE)
+    if len(old) < 2815:
+        raise ValueError("基準檔不足 2815 門，請檢查")
+    units = {u['code']:u for u in parse_units(json.loads(UNITS_FILE.read_text(encoding='utf-8-sig')))}
+    if len(units)<279 or not set(PROBES)<=units.keys():
+        raise ValueError('開課單位清單不完整')
+    for code in ('703','753','971'):
+        if code in units:
+            units[code].update(collegeCode='ZA0',collegeName='資訊學院')
+    cache = {}
+    for code in PROBES:
+        try:
+            data = fetch(code)
+            if data:
+                cache[code]=data
+                print(f'預檢 {code}：{len(data)} 門')
+            else:
+                print(f'預檢 {code} 空白')
+        except (OSError,ValueError) as e:
+            print(f'預檢 {code}：{e}')
+    if not cache:
+        raise Pause('三個單位均未取得有效課程')
+    start = time.monotonic()
+    found = {}
+    counts = {}
+    failures = []
+    streak = 0
+    stamp = now()
+    for code in sorted(units):
+        if time.monotonic()-start>1800:
+            raise Pause('已達 30 分鐘')
+        try:
+            data = cache[code] if code in cache else fetch(code)
+            if not data and code in (*PROBES,'651','652'):
+                raise ValueError('核心單位回傳空白')
+            if len(data)>=500:
+                raise ValueError('疑似達筆數上限，需確認分頁')
+            counts[code]=len(data)
+            for item in data:
+                key=str(item['subNum']).strip()
+                found.setdefault(key,{})[code]=flatten_course(item,units[code],stamp)
+            streak=0
+            print(f'{code}: {len(data)}')
+        except (OSError,ValueError) as e:
+            print(f'[WARN] {code}: {e}')
+            failures.append(code)
+            streak+=1
+            if streak>=3:
+                raise Pause('連續三個單位失敗')
+    if failures:
+        raise Pause(f'未完成單位：{failures}')
+    # 原檔部分課號只出現在全校查詢，逐系查詢未見者先保留。
+    missing=old.keys()-found.keys()
+    if len(missing)>len(old)*0.02:
+        raise Pause(f'未比對到 {len(missing)} 門，超過 2%')
+    rows=old.copy()
+    extras=[]
+    changed=0
+    for key, choices in found.items():
+        prev=old.get(key)
+        preferred=prev['departmentCode'] if prev else key[:3]
+        code=preferred if preferred in choices else next(iter(choices))
+        row=choices[code]
+        extras.extend(v for k,v in choices.items() if k!=code)
+        if prev and preferred==code and (code not in ('703','753','971') or prev['collegeCode']=='ZA0') and json.loads(prev['rawJson'])==json.loads(row['rawJson']):
+            continue
+        rows[key]=row
+        changed+=1
+    summary(f'查詢完成 {len(counts)} 個單位；新增或變更 {changed} 門；保留未比對課程 {len(missing)} 門；共 {len(rows)} 門。')
+    if not changed:
+        return
+    tmp=CSV_FILE.with_suffix('.tmp')
+    with tmp.open('w',encoding='utf-8-sig',newline='') as f:
+        writer=csv.DictWriter(f,fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(rows.values())
+    if read(tmp)!=rows:
+        raise ValueError('回讀驗證失敗')
+    atomic_json(METADATA_FILE,dict(version=11,semester=SEMESTER,status='review' if missing else 'ok',
+        updatedAtUtc=now(),courseCount=len(rows),unitCount=len(counts),successfulUnits=list(counts),
+        failedUnits={},unitCounts=counts,retainedCourseNumbers=sorted(missing),crossListings=extras))
+    tmp.replace(CSV_FILE)
 
-if __name__=="__main__":
-    raise SystemExit(run())
+if __name__=='__main__':
+    try:
+        run()
+    except Pause as e:
+        summary(f'::warning::暫停更新：{e}。保留原檔，等待下次執行。')
