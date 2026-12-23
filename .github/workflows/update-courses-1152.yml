@@ -1,6 +1,11 @@
-name: 政大115-2 全校更新 V11
+name: 政大115-2 全校更新 V12
 on:
   workflow_dispatch:
+    inputs:
+      diagnose:
+        description: 僅測試兩種連線，不更新課程
+        type: boolean
+        default: true
   schedule:
     - cron: '37 22 * * *'
 permissions:
@@ -20,14 +25,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: 預檢與完整驗證
-        run: python -u scripts/update_courses_1152.py
+      - name: 安裝連線套件
+        run: python -m pip install "requests>=2.32.5,<3"
+      - name: 雙連線預檢與課程驗證
+        env:
+          DIAGNOSE: ${{ inputs.diagnose || false }}
+        run: |
+          if [[ "$DIAGNOSE" == "true" ]]; then
+            python -u scripts/update_courses_1152.py --diagnose
+          else
+            python -u scripts/update_courses_1152.py
+          fi
       - name: 僅提交課程變更
+        if: ${{ !inputs.diagnose }}
         run: |
           git add -- data/nccu_courses_1152.csv
           if git diff --cached --quiet; then exit 0; fi
           git add -- data/metadata_1152.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "115-2 V11 更新全校課程"
+          git commit -m "115-2 V12 更新全校課程"
           git push origin HEAD:main
