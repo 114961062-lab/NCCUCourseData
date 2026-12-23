@@ -125,26 +125,47 @@ import re
 class Pause(Exception): pass
 BASE = "https://es.nccu.edu.tw/course/zh-TW/"
 
-def query(route, term, code):
-    url = (BASE + urllib.parse.quote(f":sem={term} :dp3={code} ", safe="") + "/"
-          )
-    req = urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"NCCUCourseData/11"})
+import socket
+import ssl
+import requests
+import argparse
+
+SESSION = requests.Session()
+SESSION.headers.update({"Origin":"https://qrysub.nccu.edu.tw",
+                        "Referer":"https://qrysub.nccu.edu.tw/",
+                        "Accept":"application/json","User-Agent":"NCCUCourseData/12"})
+
+def transport(route, url):
+    if route == "requests":
+        with SESSION.get(url, timeout=(12,20),allow_redirects=False) as r:
+            return r.status_code, r.content
+    req = urllib.request.Request(url,headers={"Accept":"application/json","User-Agent":"NCCUCourseData/12"})
     try:
-        with urllib.request.urlopen(req, timeout=15) as res:
-            data = json.loads(res.read().decode("utf-8-sig"))
+        with urllib.request.urlopen(req,timeout=15) as r:
+            return r.status, r.read()
     except urllib.error.HTTPError as e:
-        body=e.read(1024)
-        upstream=re.search(rb'"status"\s*:\s*(\d{3})',body)
-        msg=f"HTTP {e.code}, upstream={upstream[1].decode() if upstream else '-'}, Ray={e.headers.get('CF-Ray','-')}"
-        if e.code in (401,403,429) or (upstream and upstream[1] in (b'401',b'403',b'429')):
-            raise Pause(msg)
-        raise ValueError(msg) from e
+        return e.code, e.read(1024)
+
+def query(route, term, code):
+    safe = ":=" if route=="requests" else ""
+    url = BASE + urllib.parse.quote(f":sem={term} :dp3={code} ",safe=safe) + "/"
+    status, body = transport(route,url)
+    if status in (401,403,429):
+        raise Pause(f"HTTP {status}，停止所有請求")
+    if status != 200:
+        raise ValueError(f"HTTP {status}")
+    try:
+        data = json.loads(body.decode("utf-8-sig"))
+    except ValueError as e:
+        raise ValueError("HTTP 200，但不是有效 JSON") from e
     if not isinstance(data,list):
         raise ValueError("格式非課程陣列")
     for c in data:
         if not isinstance(c,dict) or not all(str(c.get(k) or '').strip() for k in ('subNum','subNam')):
             raise ValueError("課程缺少課號或名稱")
         marker = re.search(r'/teaschm/(\d{4})/',str(c.get('subSetUrl','')))
+        if not (c.get("semester") or marker or (c.get("y") and c.get("s"))):
+            raise ValueError("缺少學期識別")
         if (str(c.get('y') or term[:3])!=term[:3] or str(c.get('semester') or term)!=term or str(c.get('s') or term[-1])!=term[-1]
                 or (marker and marker[1]!=term)):
             raise ValueError("學期不符")
@@ -176,11 +197,83 @@ def read(path):
 
 PROBES = ('961','601','703')
 
-def fetch(code):
-    time.sleep(1)
-    return query('direct', SEMESTER, code)
+def stages():
+    # Single independent transport probe; do not attribute its timings to another request.
+    host = urllib.parse.urlsplit(BASE).hostname
+    summary("### 獨立連線檢查（直連，非下方各次查詢的計時）")
+    if urllib.request.getproxies().get("https") or urllib.request.getproxies().get("all"):
+        summary("- 偵測到代理設定，實際查詢可能由代理解析網域，請以課程回應為準。")
+    stage = "DNS"
+    try:
+        t = time.monotonic()
+        socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)
+        summary(f"- DNS 成功：{time.monotonic()-t:.3f} 秒")
+        stage = "TCP（含重新解析）"
+        t = time.monotonic()
+        with socket.create_connection((host,443),timeout=10) as sock:
+            summary(f"- {stage} 成功：{time.monotonic()-t:.3f} 秒")
+            stage = "TLS"
+            t = time.monotonic()
+            with ssl.create_default_context().wrap_socket(sock,server_hostname=host) as channel:
+                summary(f"- TLS 成功：{channel.version()}，{time.monotonic()-t:.3f} 秒")
+    except OSError as e:
+        summary(f"- {stage} 失敗：{type(e).__name__} {e}，後續階段未測試")
 
-def run():
+def reason(e):
+    cause = getattr(e,"reason",e)
+    if isinstance(cause, (ssl.SSLError,requests.exceptions.SSLError)):
+        return "TLS 驗證或協商失敗"
+    if isinstance(cause, socket.gaierror):
+        return "DNS 解析失敗"
+    if isinstance(e,requests.ConnectTimeout):
+        return "建立連線逾時"
+    if isinstance(e,requests.ReadTimeout):
+        return "等待回應逾時"
+    return f"{type(cause).__name__}: {str(cause)[:140]}".replace("|","/").replace("\n"," ")
+
+def preflight():
+    stages()
+    results = {"urllib":{}, "requests":{}}
+    summary("\n|單位|連線方式|秒數|HTTP 與資料驗證|\n|---|---|---:|---|")
+    for code in PROBES:
+        for route, cache in results.items():
+            time.sleep(1)
+            t=time.monotonic()
+            try:
+                data=query(route,SEMESTER,code)
+                if not 0<len(data)<500:
+                    raise ValueError(f'HTTP 200，門數異常：{len(data)}')
+                cache[code]=data
+                result=f'HTTP 200，{len(data)} 門'
+            except (OSError,ValueError,Pause) as e:
+                result=reason(e)
+                if isinstance(e,Pause):
+                    summary(f"|{code}|{route}|{time.monotonic()-t:.1f}|{result}|")
+                    raise
+            summary(f"|{code}|{route}|{time.monotonic()-t:.1f}|{result}|")
+    routes=sorted((r for r in results if results[r]),key=lambda r:-len(results[r]))
+    if not routes:
+        raise Pause("兩種方式都未取得有效課程")
+    summary("\n優先順序："+" → ".join(routes))
+    cache={}
+    for route in reversed(routes):
+        cache.update(results[route])
+    return routes,cache
+
+def fetch(code,routes):
+    for route in routes:
+        time.sleep(1)
+        try:
+            return query(route,SEMESTER,code)
+        except (OSError,ValueError) as e:
+            print(f"[WARN] {route} {code}: {reason(e)}")
+    raise ValueError('可用連線方式均失敗')
+
+def run(diagnose=False):
+    routes,cache=preflight()
+    if diagnose:
+        summary("僅診斷，未寫入資料。")
+        return
     old = read(CSV_FILE)
     if len(old) < 2815:
         raise ValueError("基準檔不足 2815 門，請檢查")
@@ -190,19 +283,6 @@ def run():
     for code in ('703','753','971'):
         if code in units:
             units[code].update(collegeCode='ZA0',collegeName='資訊學院')
-    cache = {}
-    for code in PROBES:
-        try:
-            data = fetch(code)
-            if data:
-                cache[code]=data
-                print(f'預檢 {code}：{len(data)} 門')
-            else:
-                print(f'預檢 {code} 空白')
-        except (OSError,ValueError) as e:
-            print(f'預檢 {code}：{e}')
-    if not cache:
-        raise Pause('三個單位均未取得有效課程')
     start = time.monotonic()
     found = {}
     counts = {}
@@ -213,7 +293,7 @@ def run():
         if time.monotonic()-start>1800:
             raise Pause('已達 30 分鐘')
         try:
-            data = cache[code] if code in cache else fetch(code)
+            data = cache[code] if code in cache else fetch(code,routes)
             if not data and code in (*PROBES,'651','652'):
                 raise ValueError('核心單位回傳空白')
             if len(data)>=500:
@@ -259,13 +339,15 @@ def run():
         writer.writerows(rows.values())
     if read(tmp)!=rows:
         raise ValueError('回讀驗證失敗')
-    atomic_json(METADATA_FILE,dict(version=11,semester=SEMESTER,status='review' if missing else 'ok',
+    atomic_json(METADATA_FILE,dict(version=12,semester=SEMESTER,status='review' if missing else 'ok',
         updatedAtUtc=now(),courseCount=len(rows),unitCount=len(counts),successfulUnits=list(counts),
         failedUnits={},unitCounts=counts,retainedCourseNumbers=sorted(missing),crossListings=extras))
     tmp.replace(CSV_FILE)
 
 if __name__=='__main__':
     try:
-        run()
+        parser=argparse.ArgumentParser()
+        parser.add_argument("--diagnose",action="store_true")
+        run(parser.parse_args().diagnose)
     except Pause as e:
         summary(f'::warning::暫停更新：{e}。保留原檔，等待下次執行。')
